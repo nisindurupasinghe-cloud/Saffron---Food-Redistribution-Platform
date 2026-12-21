@@ -13,6 +13,9 @@ interface HubScreensProps {
   onNavigate: (s: ScreenId) => void;
 }
 
+const glassCard =
+  'rounded-3xl bg-white/80 dark:bg-stone-950/65 backdrop-blur-xl border border-stone-200/80 dark:border-white/12 shadow-xl';
+
 export const HubScreens: React.FC<HubScreensProps> = ({
   screen,
   listing,
@@ -33,16 +36,16 @@ export const HubScreens: React.FC<HubScreensProps> = ({
 
   if (screen === 'hub_incoming') {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-        <div className="rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 text-center space-y-3">
-          <div className="w-11 h-11 mx-auto rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center">
-            <KeyRound className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className={`${glassCard} lg:col-span-6 p-8 flex flex-col items-center justify-center text-center space-y-5`}>
+          <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+            <KeyRound className="w-7 h-7 text-emerald-700 dark:text-emerald-400" />
           </div>
-          <div className="text-sm font-extrabold text-stone-800 dark:text-stone-100">
+          <div className="text-lg sm:text-xl font-extrabold text-stone-900 dark:text-stone-50">
             {t.enterPinLabel}
           </div>
 
-          <div className="flex justify-center gap-2.5 pt-1">
+          <div className="flex justify-center gap-3 pt-1">
             {digits.map((d, i) => (
               <input
                 key={i}
@@ -55,67 +58,70 @@ export const HubScreens: React.FC<HubScreensProps> = ({
                   next[i] = val;
                   setDigits(next);
                 }}
-                className="w-12 h-13 text-center text-xl font-extrabold rounded-xl border-2 border-emerald-700 dark:border-emerald-500 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-50 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-16 h-20 text-center text-3xl font-extrabold rounded-2xl border-2 border-emerald-600 dark:border-emerald-400 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             ))}
           </div>
 
           {codeMatches ? (
-            <p className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+            <p className="text-sm text-emerald-700 dark:text-emerald-400 font-bold">
               ✓ PIN verified
             </p>
           ) : (
-            <p className="text-xs text-red-600 dark:text-red-400 font-semibold">
+            <p className="text-sm text-red-600 dark:text-red-400 font-bold">
               PIN does not match {listing.pickupCode}
             </p>
           )}
         </div>
 
-        <div className="space-y-4">
-          <div className="rounded-3xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-4 space-y-1">
-            <div className="text-sm font-extrabold text-stone-900 dark:text-stone-50">
+        <div className="lg:col-span-6 flex flex-col justify-between gap-5">
+          <div className="rounded-3xl bg-amber-50/90 dark:bg-amber-950/40 backdrop-blur-xl border border-amber-300/80 dark:border-amber-500/40 p-6 sm:p-7 space-y-1.5 shadow-xl">
+            <div className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+              Incoming
+            </div>
+            <div className="text-xl sm:text-2xl font-extrabold text-stone-900 dark:text-stone-50">
               Kasun F. · ~8:27 PM
             </div>
-            <div className="text-xs text-stone-700 dark:text-stone-300">
+            <div className="text-sm text-stone-700 dark:text-stone-300">
               {listing.portions} portions · {listing.title} · Eat-by {listing.eatByLabel}
             </div>
           </div>
 
-          <div className="rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 space-y-3">
+          <div className={`${glassCard} p-6 space-y-3`}>
             <button
               onClick={() => setPackedChecked(!packedChecked)}
-              className="w-full flex items-center gap-2.5 text-left text-xs font-bold text-stone-800 dark:text-stone-100"
+              className="w-full p-4 rounded-2xl bg-stone-50/80 dark:bg-white/5 border border-stone-200 dark:border-white/10 flex items-center gap-3 text-left text-sm font-bold text-stone-800 dark:text-stone-100"
             >
               <CheckCircle2
-                className={`w-4 h-4 ${
-                  packedChecked ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-300'
+                className={`w-5 h-5 ${
+                  packedChecked ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400'
                 }`}
               />
               {t.packedCovered}
             </button>
             <button
               onClick={() => setMatchesChecked(!matchesChecked)}
-              className="w-full flex items-center gap-2.5 text-left text-xs font-bold text-stone-800 dark:text-stone-100"
+              className="w-full p-4 rounded-2xl bg-stone-50/80 dark:bg-white/5 border border-stone-200 dark:border-white/10 flex items-center gap-3 text-left text-sm font-bold text-stone-800 dark:text-stone-100"
             >
               <CheckCircle2
-                className={`w-4 h-4 ${
-                  matchesChecked ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-300'
+                className={`w-5 h-5 ${
+                  matchesChecked ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400'
                 }`}
               />
               {t.matchesListing}
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <button
               disabled={!codeMatches || !packedChecked || !matchesChecked}
               onClick={() => {
                 onConfirmHubHandover();
                 onNavigate('hub_complete');
               }}
-              className={`py-3.5 rounded-2xl font-extrabold text-xs transition ${
+              className={`py-4 rounded-2xl font-extrabold text-sm shadow-xl transition hover:-translate-y-0.5 ${
                 codeMatches && packedChecked && matchesChecked
-                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white'
                   : 'bg-stone-200 text-stone-500 dark:bg-stone-800 cursor-not-allowed'
               }`}
             >
@@ -123,9 +129,9 @@ export const HubScreens: React.FC<HubScreensProps> = ({
             </button>
             <button
               onClick={() => onReportIssue('Packaging mismatch at hub')}
-              className="py-3.5 rounded-2xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 font-bold text-xs flex items-center justify-center gap-1"
+              className="py-4 rounded-2xl border border-red-300 dark:border-red-500/35 bg-red-50/80 dark:bg-red-950/35 text-red-900 dark:text-red-300 font-bold text-sm flex items-center justify-center gap-1.5"
             >
-              <AlertTriangle className="w-3.5 h-3.5" />
+              <AlertTriangle className="w-4 h-4" />
               {t.reportIssue}
             </button>
           </div>
@@ -135,25 +141,25 @@ export const HubScreens: React.FC<HubScreensProps> = ({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-      <div className="rounded-3xl bg-emerald-800 text-white p-5 space-y-1.5">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
-          <ShieldCheck className="w-4 h-4" /> Handover Verified
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="lg:col-span-6 rounded-3xl bg-gradient-to-br from-emerald-700 to-teal-900 text-white p-8 sm:p-10 flex flex-col justify-center space-y-2.5 shadow-2xl">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-200">
+          <ShieldCheck className="w-5 h-5" /> Handover Verified
         </div>
-        <h2 className="text-lg font-extrabold">{listing.hubName} Ready</h2>
-        <p className="text-xs text-emerald-100">Donor &amp; Volunteer updated instantly.</p>
+        <h2 className="text-3xl sm:text-4xl font-extrabold">{listing.hubName} Ready</h2>
+        <p className="text-sm text-emerald-100/90">Donor &amp; Volunteer updated instantly.</p>
       </div>
 
-      <div className="rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 space-y-3">
-        <div className="text-xs font-extrabold text-stone-900 dark:text-stone-50">
+      <div className={`${glassCard} lg:col-span-6 p-8 flex flex-col justify-center space-y-4`}>
+        <div className="text-sm font-extrabold text-stone-900 dark:text-stone-50">
           Guest Collection PIN
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-3">
           <input
             value={recipientCodeInput}
             onChange={(e) => setRecipientCodeInput(e.target.value)}
             maxLength={4}
-            className="flex-1 px-3 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-50 text-center font-extrabold tracking-widest text-base"
+            className="flex-1 px-4 py-3.5 rounded-2xl border-2 border-stone-300 dark:border-white/15 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 text-center font-extrabold tracking-[0.35em] text-2xl focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
           <button
             onClick={() => {
@@ -161,15 +167,15 @@ export const HubScreens: React.FC<HubScreensProps> = ({
               setRecipientVerified(ok);
               if (ok) onCompleteCollection();
             }}
-            className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+            className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-sm font-extrabold shadow-lg"
           >
             Verify
           </button>
         </div>
 
         {recipientVerified && (
-          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 p-4 text-sm font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             PIN {listing.recipientCode} valid · 6 portions ready
           </div>
         )}

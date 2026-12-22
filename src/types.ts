@@ -82,6 +82,15 @@ export interface SurplusListing {
   reservedByRecipient: boolean;
   thankYouSent: boolean;
   flaggedReason?: string;
+  // Phase 4 live media & backend identifiers
+  photoUrl?: string;
+  proofPhotoUrl?: string;
+  hubId?: string;
+  matchId?: string;
+  reservationId?: string;
+  exactPickupAddress?: string;
+  eatByAtIso?: string;
+  handoverDeadlineIso?: string;
 }
 
 export interface VolunteerCandidate {

@@ -7,15 +7,19 @@ import {
   ScreenId,
 } from '../types';
 import { TRANSLATIONS } from '../data/i18n';
+import { APP_ENV } from '../config/env';
+import { notificationService } from '../services/notificationService';
 import { SaffronBrand, SaffronMark } from './SaffronBrand';
 import {
   Award,
+  Bell,
   Camera,
   CheckCircle2,
   Clock,
   Compass,
   Eye,
   KeyRound,
+  LogOut,
   MessageSquare,
   Moon,
   RotateCcw,
@@ -35,6 +39,11 @@ interface AppShellProps {
   screen: ScreenId;
   stage: RescueStage;
   accessibility: AccessibilitySettings;
+  isAuthenticated?: boolean;
+  isOnline?: boolean;
+  queuedCount?: number;
+  onSyncNow?: () => void;
+  onSignOut?: () => void;
   onSelectRole: (r: Role) => void;
   onNavigate: (s: ScreenId, roleOverride?: Role) => void;
   onGoHome: () => void;
@@ -49,6 +58,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   screen,
   stage,
   accessibility,
+  isAuthenticated = false,
+  isOnline = true,
+  queuedCount = 0,
+  onSyncNow,
+  onSignOut,
   onSelectRole,
   onNavigate,
   onGoHome,
@@ -60,7 +74,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   const t = TRANSLATIONS[accessibility.language];
   const hc = accessibility.highContrast;
   const isDark = accessibility.darkMode && !hc;
+  const showDemoControls = APP_ENV.isDemo;
   const [a11yMenuOpen, setA11yMenuOpen] = useState(false);
+  const [notifStatus, setNotifStatus] = useState(() => notificationService.getStatus());
 
   const navByRole: Record<Role, { id: ScreenId; label: string; icon: React.ReactNode }[]> = {
     donor: [
@@ -194,33 +210,35 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </button>
 
-        {/* Center: Sleek Role Switcher Pill */}
-        <div
-          className={`hidden md:flex items-center gap-1 p-1.5 rounded-2xl border backdrop-blur-xl shadow-md ${
-            hc
-              ? 'border-black bg-white'
-              : 'bg-white/80 border-stone-200/80 dark:bg-stone-950/70 dark:border-white/15'
-          }`}
-        >
-          {rolePills.map((r) => {
-            const active = role === r.id;
-            return (
-              <button
-                key={r.id}
-                onClick={() => onSelectRole(r.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
-                  active
-                    ? hc
-                      ? 'bg-black text-white'
-                      : 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-sm'
-                    : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100/80 dark:text-stone-300 dark:hover:text-white dark:hover:bg-white/10'
-                }`}
-              >
-                {r.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Center: Sleek Role Switcher Pill (Demo Mode only) */}
+        {showDemoControls && (
+          <div
+            className={`hidden md:flex items-center gap-1 p-1.5 rounded-2xl border backdrop-blur-xl shadow-md ${
+              hc
+                ? 'border-black bg-white'
+                : 'bg-white/80 border-stone-200/80 dark:bg-stone-950/70 dark:border-white/15'
+            }`}
+          >
+            {rolePills.map((r) => {
+              const active = role === r.id;
+              return (
+                <button
+                  key={r.id}
+                  onClick={() => onSelectRole(r.id)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                    active
+                      ? hc
+                        ? 'bg-black text-white'
+                        : 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-sm'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100/80 dark:text-stone-300 dark:hover:text-white dark:hover:bg-white/10'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Top-Right: Controls Pill */}
         <div
@@ -312,42 +330,75 @@ export const AppShell: React.FC<AppShellProps> = ({
                       </button>
                     );
                   })}
+                  <button
+                    onClick={async () => {
+                      const next = await notificationService.requestPermission();
+                      setNotifStatus(next);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold transition ${
+                      notifStatus === 'granted'
+                        ? 'bg-amber-600 text-white'
+                        : 'hover:bg-stone-100 text-stone-800 dark:text-stone-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Bell className="w-4 h-4" />
+                      Rescue Alerts
+                    </span>
+                    <span className="text-[10px] font-bold uppercase">
+                      {notifStatus === 'unsupported' ? 'N/A' : notifStatus === 'granted' ? 'ON' : 'ENABLE'}
+                    </span>
+                  </button>
                 </div>
               </>
             )}
           </div>
 
-          <button
-            onClick={onResetDemo}
-            title="Reset"
-            className="p-1.5 rounded-xl text-stone-700 hover:bg-amber-50 dark:text-stone-200 dark:hover:bg-white/10 transition"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
+          {showDemoControls && (
+            <button
+              onClick={onResetDemo}
+              title="Reset"
+              className="p-1.5 rounded-xl text-stone-700 hover:bg-amber-50 dark:text-stone-200 dark:hover:bg-white/10 transition"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          )}
+          {isAuthenticated && onSignOut && (
+            <button
+              onClick={onSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="p-1.5 rounded-xl text-stone-700 hover:bg-red-50 hover:text-red-700 dark:text-stone-200 dark:hover:bg-red-950/40 dark:hover:text-red-300 transition"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
       {/* Full-Screen Main Canvas */}
       <main className="relative z-10 flex-1 w-full px-4 sm:px-8 lg:px-12 xl:px-16 py-6 sm:py-8 pb-24 md:pb-10 flex flex-col gap-6">
-        {/* Mobile Role Strip */}
-        <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1">
-          {rolePills.map((r) => {
-            const active = role === r.id;
-            return (
-              <button
-                key={r.id}
-                onClick={() => onSelectRole(r.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 border transition ${
-                  active
-                    ? 'bg-amber-600 text-white border-amber-700'
-                    : 'bg-white/80 text-stone-700 border-stone-200 dark:bg-stone-900/80 dark:text-stone-200 dark:border-white/15'
-                }`}
-              >
-                {r.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Mobile Role Strip (Demo Mode only) */}
+        {showDemoControls && (
+          <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1">
+            {rolePills.map((r) => {
+              const active = role === r.id;
+              return (
+                <button
+                  key={r.id}
+                  onClick={() => onSelectRole(r.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 border transition ${
+                    active
+                      ? 'bg-amber-600 text-white border-amber-700'
+                      : 'bg-white/80 text-stone-700 border-stone-200 dark:bg-stone-900/80 dark:text-stone-200 dark:border-white/15'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Full-Width Role Hero Header + Role Sub-Tabs */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -387,50 +438,66 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </div>
 
-        {/* Full-Width 5-Step Rescue Window Progress Bar */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto rounded-2xl bg-white/75 dark:bg-stone-950/60 border border-stone-200/80 dark:border-white/12 p-2 backdrop-blur-xl shadow-sm">
-          {journeySteps.map((item, idx) => {
-            const isCurrent = screen === item.target;
-            return (
-              <React.Fragment key={item.step}>
-                <button
-                  onClick={() => onNavigate(item.target, item.role)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
-                    isCurrent
-                      ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md'
-                      : item.done
-                      ? 'bg-emerald-500/15 text-emerald-800 border border-emerald-500/30 dark:text-emerald-300'
-                      : 'text-stone-600 hover:bg-stone-100/80 dark:text-stone-300 dark:hover:bg-white/10'
-                  }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
+        {/* Full-Width 5-Step Rescue Window Progress Bar (Demo Mode interactive / Prod read-only status) */}
+        {showDemoControls && (
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto rounded-2xl bg-white/75 dark:bg-stone-950/60 border border-stone-200/80 dark:border-white/12 p-2 backdrop-blur-xl shadow-sm">
+            {journeySteps.map((item, idx) => {
+              const isCurrent = screen === item.target;
+              return (
+                <React.Fragment key={item.step}>
+                  <button
+                    onClick={() => onNavigate(item.target, item.role)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
                       isCurrent
-                        ? 'bg-white animate-pulse'
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md'
                         : item.done
-                        ? 'bg-emerald-500'
-                        : 'bg-stone-300 dark:bg-stone-600'
+                        ? 'bg-emerald-500/15 text-emerald-800 border border-emerald-500/30 dark:text-emerald-300'
+                        : 'text-stone-600 hover:bg-stone-100/80 dark:text-stone-300 dark:hover:bg-white/10'
                     }`}
-                  />
-                  {item.step}
-                </button>
-                {idx < journeySteps.length - 1 && (
-                  <div
-                    className={`hidden sm:block flex-1 h-px min-w-[16px] ${
-                      item.done ? 'bg-emerald-500/40' : 'bg-stone-200 dark:bg-white/10'
-                    }`}
-                  />
-                )}
-              </React.Fragment>
-            );
-          })}
-        </div>
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isCurrent
+                          ? 'bg-white animate-pulse'
+                          : item.done
+                          ? 'bg-emerald-500'
+                          : 'bg-stone-300 dark:bg-stone-600'
+                      }`}
+                    />
+                    {item.step}
+                  </button>
+                  {idx < journeySteps.length - 1 && (
+                    <div
+                      className={`hidden sm:block flex-1 h-px min-w-[16px] ${
+                        item.done ? 'bg-emerald-500/40' : 'bg-stone-200 dark:bg-white/10'
+                      }`}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Accessibility Banners (only when toggled ON) */}
-        {accessibility.offlineQueuePending && (
-          <div className="rounded-2xl px-4 py-2.5 bg-amber-100/90 border border-amber-300 text-amber-950 dark:bg-amber-950/70 dark:border-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-2">
-            <WifiOff className="w-4 h-4 shrink-0" />
-            Offline queue · 1 action saved locally
+        {/* Accessibility & Offline Queue Banners */}
+        {(accessibility.offlineQueuePending || !isOnline || queuedCount > 0) && (
+          <div className="rounded-2xl px-4 py-2.5 bg-amber-100/90 border border-amber-300 text-amber-950 dark:bg-amber-950/70 dark:border-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              {!isOnline
+                ? `Offline · ${queuedCount} action${queuedCount === 1 ? '' : 's'} saved locally`
+                : queuedCount > 0
+                ? `${queuedCount} queued action${queuedCount === 1 ? '' : 's'} ready to sync`
+                : 'Offline queue simulation active'}
+            </span>
+            {queuedCount > 0 && isOnline && onSyncNow && (
+              <button
+                onClick={onSyncNow}
+                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shrink-0"
+              >
+                Sync now
+              </button>
+            )}
           </div>
         )}
         {accessibility.voiceAssistActive && (

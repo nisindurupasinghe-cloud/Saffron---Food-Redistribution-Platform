@@ -1,287 +1,122 @@
-import React, { useEffect, useState } from 'react';
-import {
-  AccessibilitySettings,
-  Language,
-  Role,
-  ScreenId,
-  SurplusListing,
-} from './types';
-import { INITIAL_LISTING, MOCK_VOLUNTEERS } from './data/mockData';
-import { evaluateSmartMatch } from './engines/smartMatch';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Role, ScreenId } from './types';
+import { APP_ENV } from './config/env';
+import { ROLE_HOME_ROUTE, ROUTES, SCREEN_TO_ROUTE, routeToScreenAndRole } from './config/routes';
+import { useRescueStore } from './hooks/useRescueStore';
+import { useAuth } from './context/AuthContext';
 import { AppShell } from './components/AppShell';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import { SplashScreen } from './components/SplashScreen';
 import { RoleHomePage } from './components/RoleHomePage';
-import { OnboardingScreens } from './screens/OnboardingScreens';
+import { AuthPage } from './pages/AuthPage';
+import { OnboardingPage } from './pages/OnboardingPage';
+import { AdminPage } from './pages/AdminPage';
 import { DonorScreens } from './screens/DonorScreens';
 import { VolunteerScreens } from './screens/VolunteerScreens';
 import { RecipientScreens } from './screens/RecipientScreens';
 import { HubScreens } from './screens/HubScreens';
 import { ImpactAndRulesScreens } from './screens/ImpactAndRulesScreens';
-
-const getInitialDarkMode = (): boolean => {
-  try {
-    return window.localStorage.getItem('saffron_dark_mode') === 'true';
-  } catch {
-    return false;
-  }
-};
-
-const DEFAULT_ACCESSIBILITY: AccessibilitySettings = {
-  language: 'en',
-  darkMode: false,
-  lowDataMode: false,
-  largeText: false,
-  highContrast: false,
-  offlineQueuePending: false,
-  voiceAssistActive: false,
-};
-
-const ROLE_DEFAULT_SCREEN: Record<Role, ScreenId> = {
-  volunteer: 'volunteer_match',
-  donor: 'donor_post',
-  recipient: 'recipient_table',
-  hub: 'hub_incoming',
-};
+import { DbProfile } from './types/database';
 
 export function App() {
-  const [view, setView] = useState<'splash' | 'home' | 'app'>('splash');
-  const [role, setRole] = useState<Role>('volunteer');
-  const [screen, setScreen] = useState<ScreenId>('volunteer_match');
-  const [listing, setListing] = useState<SurplusListing>(INITIAL_LISTING);
-  const [accessibility, setAccessibility] = useState<AccessibilitySettings>(() => ({
-    ...DEFAULT_ACCESSIBILITY,
-    darkMode: getInitialDarkMode(),
-  }));
-  const [toast, setToast] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { profile, isAuthenticated, signOut } = useAuth();
+  const currentMeta = routeToScreenAndRole(location.pathname);
+  const isWorkspaceRoute = currentMeta !== null;
+  const isStandaloneDarkRoute =
+    location.pathname === ROUTES.auth ||
+    location.pathname === ROUTES.onboarding ||
+    location.pathname === ROUTES.admin;
 
-  // Sync dark mode class on <html> once inside the app workspace and persist preference
-  useEffect(() => {
-    const isDark = view === 'app' && accessibility.darkMode && !accessibility.highContrast;
-    document.documentElement.classList.toggle('dark', isDark);
-    try {
-      window.localStorage.setItem('saffron_dark_mode', String(accessibility.darkMode));
-    } catch {
-      // ignore storage errors
-    }
-  }, [view, accessibility.darkMode, accessibility.highContrast]);
-
-  // Live Rescue Window countdown tick
-  useEffect(() => {
-    const activeStages = ['posted', 'matched', 'picked_up'];
-    if (!activeStages.includes(listing.stage)) return;
-
-    const timer = window.setInterval(() => {
-      setListing((prev) => ({
-        ...prev,
-        countdownSeconds: Math.max(0, prev.countdownSeconds - 1),
-      }));
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [listing.stage]);
-
-  // Auto-dismiss toast
-  useEffect(() => {
-    if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 3200);
-    return () => window.clearTimeout(id);
-  }, [toast]);
-
-  const showToast = (msg: string) => setToast(msg);
+  const {
+    listing,
+    accessibility,
+    toast,
+    busy,
+    isOnline,
+    queuedCount,
+    kasunMatch,
+    toggleAccessibility,
+    changeLanguage,
+    showToast,
+    syncNow,
+    actions,
+  } = useRescueStore(isWorkspaceRoute || isStandaloneDarkRoute);
 
   const handleSelectRole = (nextRole: Role) => {
-    setRole(nextRole);
-    setScreen(ROLE_DEFAULT_SCREEN[nextRole]);
+    navigate(ROLE_HOME_ROUTE[nextRole]);
   };
 
-  const handleNavigate = (nextScreen: ScreenId, roleOverride?: Role) => {
-    if (roleOverride) setRole(roleOverride);
-    setScreen(nextScreen);
+  const handleRoleFromHome = (nextRole: Role) => {
+    // Production: Recipient stays frictionless; Donor/Volunteer/Hub go via Auth first
+    if (APP_ENV.isProduction && nextRole !== 'recipient' && !isAuthenticated) {
+      navigate(ROUTES.auth, { state: { role: nextRole } });
+      return;
+    }
+    navigate(ROLE_HOME_ROUTE[nextRole]);
   };
 
-  const handleToggleAccessibility = (key: keyof AccessibilitySettings) => {
-    setAccessibility((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
+  const handleAuthSuccess = (profile: DbProfile) => {
+    const incomplete =
+      !profile.consent_accepted_at ||
+      (profile.role === 'volunteer' && !profile.safety_lesson_completed_at);
+    if (incomplete) {
+      navigate(ROUTES.onboarding);
+      return;
+    }
+    if (profile.role === 'admin') {
+      navigate(ROUTES.admin);
+      return;
+    }
+    navigate(ROLE_HOME_ROUTE[profile.role]);
   };
 
-  const handleChangeLanguage = (language: Language) => {
-    setAccessibility((prev) => ({ ...prev, language }));
+  const handleOnboardingComplete = (profile: DbProfile) => {
+    if (profile.role === 'admin') {
+      navigate(ROUTES.admin);
+      return;
+    }
+    navigate(ROLE_HOME_ROUTE[profile.role]);
+  };
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate(ROUTES.home);
+  };
+
+  const handleNavigateScreen = (nextScreen: ScreenId, roleOverride?: Role) => {
+    if (roleOverride && nextScreen === 'welcome') {
+      navigate(ROUTES.home);
+      return;
+    }
+    navigate(SCREEN_TO_ROUTE[nextScreen]);
   };
 
   const handleResetDemo = () => {
-    setListing(INITIAL_LISTING);
-    setAccessibility((prev) => ({ ...DEFAULT_ACCESSIBILITY, darkMode: prev.darkMode }));
-    setRole('volunteer');
-    setScreen('volunteer_match');
-    showToast('Moratuwa Rescue Window scenario reset.');
+    actions.resetDemo();
+    navigate(ROUTES.volunteer);
   };
 
-  const matchResults = evaluateSmartMatch(listing, MOCK_VOLUNTEERS, true);
-  const kasunMatch =
-    matchResults.find((m) => m.candidate.id === 'vol-kasun') || matchResults[0];
-
-  const renderScreen = () => {
-    if (screen === 'welcome' || screen === 'otp_join' || screen === 'safety_lesson') {
-      return (
-        <OnboardingScreens
-          screen={screen}
-          role={role}
-          accessibility={accessibility}
-          onSelectRole={setRole}
-          onChangeLanguage={handleChangeLanguage}
-          onToggleLowData={() => handleToggleAccessibility('lowDataMode')}
-          onNavigate={(s) => handleNavigate(s)}
-        />
-      );
-    }
-
-    if (
-      screen === 'donor_home' ||
-      screen === 'donor_post' ||
-      screen === 'donor_tracker' ||
-      screen === 'donor_impact'
-    ) {
-      return (
-        <DonorScreens
-          screen={screen}
-          listing={listing}
-          accessibility={accessibility}
-          onPublishListing={(patch) => {
-            setListing((prev) => ({ ...prev, ...patch }));
-            showToast('Rescue Window started! Smart Match sent to nearby volunteers.');
-          }}
-          onNavigate={(s) => handleNavigate(s, 'donor')}
-        />
-      );
-    }
-
-    if (
-      screen === 'volunteer_home' ||
-      screen === 'volunteer_match' ||
-      screen === 'volunteer_route' ||
-      screen === 'volunteer_pickup'
-    ) {
-      return (
-        <VolunteerScreens
-          screen={screen}
-          listing={listing}
-          kasunMatch={kasunMatch}
-          accessibility={accessibility}
-          onAcceptRescue={() => {
-            setListing((prev) => ({ ...prev, stage: 'matched' }));
-            showToast("Rescue accepted! Chamari's Bakery sees your 4-min ETA.");
-          }}
-          onReleaseRescue={() => {
-            setListing((prev) => ({ ...prev, stage: 'posted' }));
-            showToast('Released safely. Streak protected & next volunteer notified.');
-          }}
-          onCompletePickup={() => {
-            setListing((prev) => ({
-              ...prev,
-              stage: 'picked_up',
-              proofPhotoTaken: true,
-            }));
-            showToast('Pickup proof logged! Sevana Hall sees you arriving ~8:27 PM.');
-          }}
-          onReportIssue={(reason) => {
-            setListing((prev) => ({ ...prev, stage: 'flagged', flaggedReason: reason }));
-            showToast('Issue reported. Listing paused safely for review.');
-          }}
-          onNavigate={(s) => handleNavigate(s, s === 'hub_incoming' ? 'hub' : 'volunteer')}
-        />
-      );
-    }
-
-    if (
-      screen === 'recipient_table' ||
-      screen === 'recipient_code' ||
-      screen === 'recipient_sms'
-    ) {
-      return (
-        <RecipientScreens
-          screen={screen}
-          listing={listing}
-          accessibility={accessibility}
-          onReserveMeal={() => {
-            setListing((prev) => ({ ...prev, reservedByRecipient: true }));
-            showToast('Meal reserved! Private code 4721 ready.');
-          }}
-          onSendThankYou={() => {
-            setListing((prev) => ({ ...prev, thankYouSent: true }));
-            showToast('Anonymous thank-you delivered to kitchen.');
-          }}
-          onReportIssue={(reason) => {
-            setListing((prev) => ({ ...prev, stage: 'flagged', flaggedReason: reason }));
-            showToast('Safety issue reported. Listing paused.');
-          }}
-          onNavigate={(s) => handleNavigate(s, 'recipient')}
-        />
-      );
-    }
-
-    if (screen === 'hub_incoming' || screen === 'hub_complete') {
-      return (
-        <HubScreens
-          screen={screen}
-          listing={listing}
-          accessibility={accessibility}
-          onConfirmHubHandover={() => {
-            setListing((prev) => ({ ...prev, stage: 'at_hub' }));
-            showToast('Handover verified! Donor & Volunteer updated instantly.');
-          }}
-          onCompleteCollection={() => {
-            setListing((prev) => ({ ...prev, stage: 'completed' }));
-            showToast('Collection verified! Meal rescued safely.');
-          }}
-          onReportIssue={(reason) => {
-            setListing((prev) => ({ ...prev, stage: 'flagged', flaggedReason: reason }));
-            showToast('Handover issue flagged. Listing paused.');
-          }}
-          onNavigate={(s) => handleNavigate(s, 'hub')}
-        />
-      );
-    }
-
-    return (
-      <ImpactAndRulesScreens
-        screen={screen}
-        listing={listing}
-        accessibility={accessibility}
-      />
-    );
-  };
-
-  if (view === 'splash') {
-    return <SplashScreen onEnter={() => setView('home')} />;
-  }
-
-  if (view === 'home') {
-    return (
-      <RoleHomePage
-        language={accessibility.language}
-        onChangeLanguage={handleChangeLanguage}
-        onSelectRoleAndEnter={(selectedRole) => {
-          handleSelectRole(selectedRole);
-          setView('app');
-        }}
-      />
-    );
-  }
-
-  return (
+  const wrapInShell = (role: Role, screen: ScreenId, content: React.ReactNode) => (
     <div className="animate-app-enter">
       <AppShell
         role={role}
         screen={screen}
         stage={listing.stage}
         accessibility={accessibility}
+        isAuthenticated={isAuthenticated}
+        isOnline={isOnline}
+        queuedCount={queuedCount}
+        onSyncNow={() => {
+          syncNow().catch(() => {});
+        }}
+        onSignOut={handleSignOut}
         onSelectRole={handleSelectRole}
-        onNavigate={handleNavigate}
-        onGoHome={() => setView('home')}
-        onChangeLanguage={handleChangeLanguage}
-        onToggleAccessibility={handleToggleAccessibility}
+        onNavigate={handleNavigateScreen}
+        onGoHome={() => navigate(ROUTES.home)}
+        onChangeLanguage={changeLanguage}
+        onToggleAccessibility={toggleAccessibility}
         onResetDemo={handleResetDemo}
       >
         {toast && (
@@ -290,10 +125,182 @@ export function App() {
           </div>
         )}
         <div key={screen} className="animate-app-enter">
-          {renderScreen()}
+          {content}
         </div>
       </AppShell>
     </div>
+  );
+
+  const donorView = (screen: 'donor_post' | 'donor_tracker' | 'donor_impact') => (
+    <ProtectedRoute allowedRoles={['donor', 'admin']}>
+      {wrapInShell(
+        'donor',
+        screen,
+        <DonorScreens
+          screen={screen}
+          listing={listing}
+          accessibility={accessibility}
+          busy={busy}
+          onPublishListing={actions.publishListing}
+          onError={(msg) => showToast(`Error: ${msg}`)}
+          onNavigate={(s) => handleNavigateScreen(s, 'donor')}
+        />
+      )}
+    </ProtectedRoute>
+  );
+
+  const volunteerView = (screen: 'volunteer_match' | 'volunteer_pickup') => (
+    <ProtectedRoute allowedRoles={['volunteer', 'admin']}>
+      {wrapInShell(
+        'volunteer',
+        screen,
+        <VolunteerScreens
+          screen={screen}
+          listing={listing}
+          kasunMatch={kasunMatch}
+          accessibility={accessibility}
+          busy={busy}
+          onAcceptRescue={actions.acceptRescue}
+          onReleaseRescue={actions.releaseRescue}
+          onCompletePickup={actions.completePickup}
+          onReportIssue={actions.reportIssue}
+          onError={(msg) => showToast(`Error: ${msg}`)}
+          onNavigate={(s) => handleNavigateScreen(s, s === 'hub_incoming' ? 'hub' : 'volunteer')}
+        />
+      )}
+    </ProtectedRoute>
+  );
+
+  const recipientView = (screen: 'recipient_table' | 'recipient_code' | 'recipient_sms') =>
+    wrapInShell(
+      'recipient',
+      screen,
+      <RecipientScreens
+        screen={screen}
+        listing={listing}
+        accessibility={accessibility}
+        busy={busy}
+        onReserveMeal={actions.reserveMeal}
+        onSendThankYou={actions.sendThankYou}
+        onReportIssue={actions.reportIssue}
+        onNavigate={(s) => handleNavigateScreen(s, 'recipient')}
+      />
+    );
+
+  const hubView = (screen: 'hub_incoming' | 'hub_complete') => (
+    <ProtectedRoute allowedRoles={['hub', 'admin']}>
+      {wrapInShell(
+        'hub',
+        screen,
+        <HubScreens
+          screen={screen}
+          listing={listing}
+          accessibility={accessibility}
+          busy={busy}
+          onConfirmHubHandover={actions.confirmHubHandover}
+          onCompleteCollection={actions.completeCollection}
+          onReportIssue={actions.reportIssue}
+          onNavigate={(s) => handleNavigateScreen(s, 'hub')}
+        />
+      )}
+    </ProtectedRoute>
+  );
+
+  const impactOrRulesView = (screen: 'volunteer_impact' | 'match_inspector') => (
+    <ProtectedRoute allowedRoles={['volunteer', 'admin']}>
+      {wrapInShell(
+        'volunteer',
+        screen,
+        <ImpactAndRulesScreens
+          screen={screen}
+          listing={listing}
+          accessibility={accessibility}
+        />
+      )}
+    </ProtectedRoute>
+  );
+
+  const authInitialRole =
+    (location.state as { role?: Role } | null)?.role ?? 'volunteer';
+
+  return (
+    <Routes>
+      <Route path={ROUTES.splash} element={<SplashScreen onEnter={() => navigate(ROUTES.home)} />} />
+      <Route
+        path={ROUTES.home}
+        element={
+          <RoleHomePage
+            language={accessibility.language}
+            isAuthenticated={isAuthenticated}
+            onChangeLanguage={changeLanguage}
+            onSelectRoleAndEnter={handleRoleFromHome}
+            onAuthAction={() => {
+              if (profile) {
+                handleAuthSuccess(profile);
+              } else {
+                navigate(ROUTES.auth);
+              }
+            }}
+          />
+        }
+      />
+      <Route
+        path={ROUTES.auth}
+        element={
+          <AuthPage
+            language={accessibility.language}
+            initialRole={authInitialRole}
+            onBack={() => navigate(ROUTES.home)}
+            onSuccess={handleAuthSuccess}
+          />
+        }
+      />
+      <Route
+        path={ROUTES.onboarding}
+        element={
+          <OnboardingPage
+            language={accessibility.language}
+            onChangeLanguage={changeLanguage}
+            onBack={() => navigate(ROUTES.home)}
+            onComplete={handleOnboardingComplete}
+          />
+        }
+      />
+      <Route
+        path={ROUTES.admin}
+        element={
+          <ProtectedRoute allowedRoles={['admin']} requireOnboarding={false}>
+            <AdminPage
+              stage={listing.stage}
+              flaggedReason={listing.flaggedReason}
+              onBack={() => navigate(ROUTES.home)}
+            />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Donor */}
+      <Route path={ROUTES.donor} element={donorView('donor_post')} />
+      <Route path={ROUTES.donorLive} element={donorView('donor_tracker')} />
+      <Route path={ROUTES.donorImpact} element={donorView('donor_impact')} />
+
+      {/* Volunteer */}
+      <Route path={ROUTES.volunteer} element={volunteerView('volunteer_match')} />
+      <Route path={ROUTES.volunteerPickup} element={volunteerView('volunteer_pickup')} />
+      <Route path={ROUTES.volunteerImpact} element={impactOrRulesView('volunteer_impact')} />
+      <Route path={ROUTES.volunteerMatchRules} element={impactOrRulesView('match_inspector')} />
+
+      {/* Recipient (intentionally open/frictionless for dignity) */}
+      <Route path={ROUTES.recipient} element={recipientView('recipient_table')} />
+      <Route path={ROUTES.recipientCode} element={recipientView('recipient_code')} />
+      <Route path={ROUTES.recipientSms} element={recipientView('recipient_sms')} />
+
+      {/* House Keeper / Hub */}
+      <Route path={ROUTES.hub} element={hubView('hub_incoming')} />
+      <Route path={ROUTES.hubVerify} element={hubView('hub_complete')} />
+
+      <Route path="*" element={<Navigate to={ROUTES.home} replace />} />
+    </Routes>
   );
 }
 

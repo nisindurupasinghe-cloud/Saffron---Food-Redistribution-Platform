@@ -13,9 +13,10 @@ interface RecipientScreensProps {
   screen: 'recipient_table' | 'recipient_code' | 'recipient_sms';
   listing: SurplusListing;
   accessibility: AccessibilitySettings;
-  onReserveMeal: () => void;
-  onSendThankYou: () => void;
-  onReportIssue: (reason: string) => void;
+  busy?: boolean;
+  onReserveMeal: (portions?: number) => Promise<void>;
+  onSendThankYou: () => Promise<void>;
+  onReportIssue: (reason: string) => Promise<void>;
   onNavigate: (s: ScreenId) => void;
 }
 
@@ -26,6 +27,7 @@ export const RecipientScreens: React.FC<RecipientScreensProps> = ({
   screen,
   listing,
   accessibility,
+  busy = false,
   onReserveMeal,
   onSendThankYou,
   onReportIssue,
@@ -96,17 +98,26 @@ export const RecipientScreens: React.FC<RecipientScreensProps> = ({
               </div>
 
               <button
-                onClick={() => {
-                  onReserveMeal();
-                  onNavigate('recipient_code');
+                disabled={busy}
+                onClick={async () => {
+                  try {
+                    if (!listing.reservedByRecipient) {
+                      await onReserveMeal(1);
+                    }
+                    onNavigate('recipient_code');
+                  } catch {
+                    // error toast shown by store
+                  }
                 }}
-                className={`w-full py-4 rounded-2xl font-extrabold text-sm shadow-lg transition ${
+                className={`w-full py-4 rounded-2xl font-extrabold text-sm shadow-lg transition disabled:opacity-60 ${
                   listing.reservedByRecipient
                     ? 'bg-emerald-500/15 text-emerald-900 border border-emerald-500/40 dark:text-emerald-200'
                     : 'bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white'
                 }`}
               >
-                {listing.reservedByRecipient
+                {busy
+                  ? 'Reserving…'
+                  : listing.reservedByRecipient
                   ? `✓ ${t.reservedBadge} · PIN ${listing.recipientCode}`
                   : t.reserveBtn}
               </button>
@@ -182,8 +193,9 @@ export const RecipientScreens: React.FC<RecipientScreensProps> = ({
           </div>
 
           <button
-            onClick={onSendThankYou}
-            className={`w-full py-4 rounded-2xl border backdrop-blur-xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition ${
+            disabled={busy}
+            onClick={() => onSendThankYou().catch(() => {})}
+            className={`w-full py-4 rounded-2xl border backdrop-blur-xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition disabled:opacity-60 ${
               listing.thankYouSent
                 ? 'bg-amber-50 border-amber-300 text-amber-900 dark:bg-amber-500/20 dark:border-amber-500/40 dark:text-amber-200'
                 : 'bg-white/80 border-stone-300 hover:bg-amber-50 text-stone-800 dark:bg-stone-950/65 dark:border-white/15 dark:text-stone-100'
@@ -198,8 +210,9 @@ export const RecipientScreens: React.FC<RecipientScreensProps> = ({
           </button>
 
           <button
-            onClick={() => onReportIssue('Food quality issue reported')}
-            className="w-full py-3.5 rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/75 dark:bg-red-950/35 text-red-900 dark:text-red-300 text-xs font-bold flex items-center justify-center gap-1.5"
+            disabled={busy}
+            onClick={() => onReportIssue('Food quality issue reported').catch(() => {})}
+            className="w-full py-3.5 rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/75 dark:bg-red-950/35 text-red-900 dark:text-red-300 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
           >
             <Flag className="w-4 h-4" /> Report issue
           </button>

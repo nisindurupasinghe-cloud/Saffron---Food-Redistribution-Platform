@@ -8,6 +8,7 @@ import {
 import { TRANSLATIONS } from '../data/i18n';
 import { MOCK_VOLUNTEERS, TRUST_LADDER } from '../data/mockData';
 import { evaluateSmartMatch } from '../engines/smartMatch';
+import { useImpactMetrics } from '../hooks/useImpactMetrics';
 import {
   Snowflake,
   Building2,
@@ -32,6 +33,7 @@ export const ImpactAndRulesScreens: React.FC<ImpactAndRulesProps> = ({
   accessibility,
 }) => {
   const t = TRANSLATIONS[accessibility.language];
+  const impact = useImpactMetrics(listing.stage);
   const [examPause, setExamPause] = useState(false);
   const [showLadder, setShowLadder] = useState(false);
 
@@ -65,7 +67,7 @@ export const ImpactAndRulesScreens: React.FC<ImpactAndRulesProps> = ({
             <div className="grid grid-cols-3 gap-4 pt-2 text-center">
               <div className="rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 py-5 px-2">
                 <div className="text-3xl font-extrabold text-stone-900 dark:text-amber-200">
-                  1,240
+                  {impact.meals_saved.toLocaleString()}
                 </div>
                 <div className="text-xs font-semibold text-stone-500 dark:text-stone-300 mt-1">
                   {t.mealsLabel}
@@ -73,7 +75,7 @@ export const ImpactAndRulesScreens: React.FC<ImpactAndRulesProps> = ({
               </div>
               <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 py-5 px-2">
                 <div className="text-3xl font-extrabold text-stone-900 dark:text-emerald-200">
-                  410
+                  {impact.kg_saved}
                 </div>
                 <div className="text-xs font-semibold text-stone-500 dark:text-stone-300 mt-1">
                   {t.kgSavedLabel}
@@ -81,7 +83,7 @@ export const ImpactAndRulesScreens: React.FC<ImpactAndRulesProps> = ({
               </div>
               <div className="rounded-2xl bg-stone-50/80 dark:bg-white/5 border border-stone-200 dark:border-white/10 py-5 px-2">
                 <div className="text-3xl font-extrabold text-stone-900 dark:text-stone-100">
-                  38
+                  {impact.active_volunteers}
                 </div>
                 <div className="text-xs font-semibold text-stone-500 dark:text-stone-300 mt-1">
                   {t.volunteersLabel}
@@ -164,9 +166,12 @@ export const ImpactAndRulesScreens: React.FC<ImpactAndRulesProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-extrabold text-stone-900 dark:text-stone-50">
-                  {t.trustLevelLabel}
+                  Trust level {impact.volunteer_trust_level}{' '}
+                  {impact.isLive ? '· Live' : ': Trusted'}
                 </div>
-                <div className="text-xs text-stone-500 dark:text-stone-400">21 / 30</div>
+                <div className="text-xs text-stone-500 dark:text-stone-400">
+                  {impact.volunteer_clean_handovers} clean handovers
+                </div>
               </div>
               <button
                 onClick={() => setShowLadder(!showLadder)}

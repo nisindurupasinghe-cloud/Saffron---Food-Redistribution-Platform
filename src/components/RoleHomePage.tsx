@@ -3,18 +3,22 @@ import homeBg from '../../home.jpg';
 import saffronLogo from '../../icon.jpg';
 import { Language, Role } from '../types';
 import { TRANSLATIONS } from '../data/i18n';
-import { Camera, Clock, Utensils, KeyRound, ArrowRight } from 'lucide-react';
+import { Camera, Clock, Utensils, KeyRound, ArrowRight, LogIn, LayoutDashboard } from 'lucide-react';
 
 interface RoleHomePageProps {
   language: Language;
+  isAuthenticated?: boolean;
   onChangeLanguage: (lang: Language) => void;
   onSelectRoleAndEnter: (role: Role) => void;
+  onAuthAction?: () => void;
 }
 
 export const RoleHomePage: React.FC<RoleHomePageProps> = ({
   language,
+  isAuthenticated = false,
   onChangeLanguage,
   onSelectRoleAndEnter,
+  onAuthAction,
 }) => {
   const t = TRANSLATIONS[language];
 
@@ -80,33 +84,54 @@ export const RoleHomePage: React.FC<RoleHomePageProps> = ({
           </span>
         </div>
 
-        <div
-          className="inline-flex items-center rounded-2xl p-1.5 bg-black/45 backdrop-blur-xl border border-white/20 shadow-lg shrink-0"
-          role="group"
-          aria-label="Language selector"
-        >
-          {(
-            [
-              { code: 'si', label: 'සිං' },
-              { code: 'ta', label: 'தமி' },
-              { code: 'en', label: 'EN' },
-            ] as const
-          ).map((lang) => {
-            const active = language === lang.code;
-            return (
-              <button
-                key={lang.code}
-                onClick={() => onChangeLanguage(lang.code)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                  active
-                    ? 'bg-amber-500 text-stone-950 shadow-sm'
-                    : 'text-stone-200 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                {lang.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div
+            className="inline-flex items-center rounded-2xl p-1.5 bg-black/45 backdrop-blur-xl border border-white/20 shadow-lg shrink-0"
+            role="group"
+            aria-label="Language selector"
+          >
+            {(
+              [
+                { code: 'si', label: 'සිං' },
+                { code: 'ta', label: 'தமி' },
+                { code: 'en', label: 'EN' },
+              ] as const
+            ).map((lang) => {
+              const active = language === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  onClick={() => onChangeLanguage(lang.code)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                    active
+                      ? 'bg-amber-500 text-stone-950 shadow-sm'
+                      : 'text-stone-200 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {onAuthAction && (
+            <button
+              onClick={onAuthAction}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-black/45 hover:bg-black/65 backdrop-blur-xl border border-white/20 hover:border-amber-400/70 text-xs font-bold text-white shadow-lg transition shrink-0"
+            >
+              {isAuthenticated ? (
+                <>
+                  <LayoutDashboard className="w-3.5 h-3.5 text-amber-300" />
+                  <span className="hidden sm:inline">My Dashboard</span>
+                </>
+              ) : (
+                <>
+                  <LogIn className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Sign in</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </header>
 

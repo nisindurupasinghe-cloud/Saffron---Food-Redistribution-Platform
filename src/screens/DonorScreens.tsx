@@ -4,13 +4,19 @@ import { TRANSLATIONS } from '../data/i18n';
 import { PHOTO_PRESETS, ScriptedPhotoPreset } from '../data/mockData';
 import { evaluateFoodSafety } from '../engines/safetyRules';
 import { CountdownRing } from '../components/CountdownRing';
+import { CameraCaptureButton } from '../components/CameraCaptureButton';
+import { RouteMap } from '../components/RouteMap';
+import { useImpactMetrics } from '../hooks/useImpactMetrics';
 import { CheckCircle2, ShieldAlert, MapPin, Heart, ArrowRight } from 'lucide-react';
+import { PublishListingInput } from '../hooks/useRescueStore';
 
 interface DonorScreensProps {
   screen: 'donor_home' | 'donor_post' | 'donor_tracker' | 'donor_impact';
   listing: SurplusListing;
   accessibility: AccessibilitySettings;
-  onPublishListing: (updated: Partial<SurplusListing>) => void;
+  busy?: boolean;
+  onPublishListing: (input: PublishListingInput) => Promise<void>;
+  onError?: (msg: string) => void;
   onNavigate: (s: ScreenId) => void;
 }
 
@@ -21,12 +27,17 @@ export const DonorScreens: React.FC<DonorScreensProps> = ({
   screen,
   listing,
   accessibility,
+  busy = false,
   onPublishListing,
+  onError,
   onNavigate,
 }) => {
   const t = TRANSLATIONS[accessibility.language];
+  const impact = useImpactMetrics(listing.stage);
 
   const [selectedPreset, setSelectedPreset] = useState<ScriptedPhotoPreset>(PHOTO_PRESETS[0]);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [portions, setPortions] = useState(12);
   const [dietary, setDietary] = useState<DietaryTag[]>(['Veg', 'Halal', 'Soft food']);
   const [coveredHot, setCoveredHot] = useState(true);
@@ -60,6 +71,20 @@ export const DonorScreens: React.FC<DonorScreensProps> = ({
                 {listing.donorName}
               </span>
             </div>
+
+            <CameraCaptureButton
+              label="Take or upload food photo"
+              previewUrl={photoPreviewUrl}
+              onSelectFile={(file, url) => {
+                setPhotoFile(file);
+                setPhotoPreviewUrl(url);
+              }}
+              onClear={() => {
+                setPhotoFile(null);
+                setPhotoPreviewUrl(null);
+              }}
+              onError={onError}
+            />
 
             <div className="rounded-2xl border-2 border-dashed border-emerald-400/80 dark:border-emerald-500/50 bg-emerald-50/50 dark:bg-emerald-950/25 p-5 sm:p-6 flex items-center gap-4">
               <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-white/10 flex items-center justify-center text-4xl shrink-0 shadow-md">
@@ -187,35 +212,43 @@ export const DonorScreens: React.FC<DonorScreensProps> = ({
           </div>
 
           <button
-            disabled={!safety.accepted}
-            onClick={() => {
-              onPublishListing({
-                title: selectedPreset.title,
-                titleSi: selectedPreset.titleSi,
-                titleTa: selectedPreset.titleTa,
-                category: selectedPreset.category,
-                portions,
-                weightKg: Number((portions * 0.5).toFixed(1)),
-                dietary,
-                cookedOrPreparedAt: selectedPreset.preparedAt,
-                eatByLabel: safety.eatByTime,
-                eatByRuleText: safety.eatByRuleLabel,
-                handoverDeadline: safety.handoverDeadline,
-                pickupWindowStart: pickupSlot.split(' – ')[0],
-                donorChecklistOk: coveredHot,
-                stage: 'posted',
-                countdownSeconds: 47 * 60 + 12,
-              });
-              onNavigate('donor_tracker');
+            disabled={!safety.accepted || busy}
+            onClick={async () => {
+              try {
+                await onPublishListing({
+                  photoFile,
+                  photoPreviewUrl,
+                  patch: {
+                    title: selectedPreset.title,
+                    titleSi: selectedPreset.titleSi,
+                    titleTa: selectedPreset.titleTa,
+                    category: selectedPreset.category,
+                    portions,
+                    weightKg: Number((portions * 0.5).toFixed(1)),
+                    dietary,
+                    cookedOrPreparedAt: selectedPreset.preparedAt,
+                    eatByLabel: safety.eatByTime,
+                    eatByRuleText: safety.eatByRuleLabel,
+                    handoverDeadline: safety.handoverDeadline,
+                    pickupWindowStart: pickupSlot.split(' – ')[0],
+                    donorChecklistOk: coveredHot,
+                    stage: 'posted',
+                    countdownSeconds: 47 * 60 + 12,
+                  },
+                });
+                onNavigate('donor_tracker');
+              } catch {
+                // error toast already displayed by store
+              }
             }}
             className={`w-full py-4 sm:py-5 px-6 rounded-2xl font-extrabold text-base shadow-xl flex items-center justify-center gap-2 transition hover:-translate-y-0.5 ${
-              safety.accepted
+              safety.accepted && !busy
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white'
                 : 'bg-stone-200 text-stone-500 dark:bg-stone-800 cursor-not-allowed'
             }`}
           >
-            <span>{t.postOneTap}</span>
-            {safety.accepted && <ArrowRight className="w-5 h-5" />}
+            <span>{busy ? 'Publishing…' : t.postOneTap}</span>
+            {safety.accepted && !busy && <ArrowRight className="w-5 h-5" />}
           </button>
         </div>
       </div>
@@ -270,6 +303,15 @@ export const DonorScreens: React.FC<DonorScreensProps> = ({
             </div>
           </div>
 
+          <RouteMap
+            donorName={listing.donorName}
+            hubName={listing.hubName}
+            donorDistanceKm={listing.donorDistanceKm}
+            hubDistanceKm={listing.hubDistanceKm}
+            lowDataMode={accessibility.lowDataMode}
+            darkMode={accessibility.darkMode && !accessibility.highContrast}
+          />
+
           <div className={`${glassCard} p-6 flex items-center gap-3.5 text-sm text-stone-700 dark:text-stone-200`}>
             <div className="w-11 h-11 rounded-2xl bg-amber-500/15 flex items-center justify-center shrink-0">
               <MapPin className="w-5 h-5 text-amber-600 dark:text-amber-400" />
@@ -298,25 +340,31 @@ export const DonorScreens: React.FC<DonorScreensProps> = ({
           {listing.donorName}
         </h2>
         <span className="px-4 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
-          0 Safety Flags
+          {impact.donor_safety_flags} Safety Flags {impact.isLive ? '· Live' : ''}
         </span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 text-center">
         <div className="rounded-3xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-300/70 dark:border-amber-500/30 p-8">
-          <div className="text-5xl font-extrabold text-stone-900 dark:text-amber-200">186</div>
+          <div className="text-5xl font-extrabold text-stone-900 dark:text-amber-200">
+            {impact.donor_meals_saved.toLocaleString()}
+          </div>
           <div className="text-sm font-semibold text-stone-600 dark:text-stone-300 mt-2">
             Meals saved
           </div>
         </div>
         <div className="rounded-3xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-300/70 dark:border-emerald-500/30 p-8">
-          <div className="text-5xl font-extrabold text-stone-900 dark:text-emerald-200">93 kg</div>
+          <div className="text-5xl font-extrabold text-stone-900 dark:text-emerald-200">
+            {impact.donor_kg_saved} kg
+          </div>
           <div className="text-sm font-semibold text-stone-600 dark:text-stone-300 mt-2">
             Food saved
           </div>
         </div>
         <div className="rounded-3xl bg-stone-50/80 dark:bg-white/5 border border-stone-200 dark:border-white/10 p-8">
-          <div className="text-5xl font-extrabold text-stone-900 dark:text-stone-100">~230</div>
+          <div className="text-5xl font-extrabold text-stone-900 dark:text-stone-100">
+            ~{impact.donor_co2e_kg_est}
+          </div>
           <div className="text-sm font-semibold text-stone-600 dark:text-stone-300 mt-2">
             kg CO₂e est.
           </div>

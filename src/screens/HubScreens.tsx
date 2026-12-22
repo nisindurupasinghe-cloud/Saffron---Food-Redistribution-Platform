@@ -7,9 +7,10 @@ interface HubScreensProps {
   screen: 'hub_incoming' | 'hub_complete';
   listing: SurplusListing;
   accessibility: AccessibilitySettings;
-  onConfirmHubHandover: () => void;
-  onCompleteCollection: () => void;
-  onReportIssue: (reason: string) => void;
+  busy?: boolean;
+  onConfirmHubHandover: (pin: string, packed: boolean, matches: boolean) => Promise<void>;
+  onCompleteCollection: (pin: string) => Promise<void>;
+  onReportIssue: (reason: string) => Promise<void>;
   onNavigate: (s: ScreenId) => void;
 }
 
@@ -20,6 +21,7 @@ export const HubScreens: React.FC<HubScreensProps> = ({
   screen,
   listing,
   accessibility,
+  busy = false,
   onConfirmHubHandover,
   onCompleteCollection,
   onReportIssue,
@@ -114,22 +116,27 @@ export const HubScreens: React.FC<HubScreensProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <button
-              disabled={!codeMatches || !packedChecked || !matchesChecked}
-              onClick={() => {
-                onConfirmHubHandover();
-                onNavigate('hub_complete');
+              disabled={!codeMatches || !packedChecked || !matchesChecked || busy}
+              onClick={async () => {
+                try {
+                  await onConfirmHubHandover(digits.join(''), packedChecked, matchesChecked);
+                  onNavigate('hub_complete');
+                } catch {
+                  // error toast shown by store
+                }
               }}
               className={`py-4 rounded-2xl font-extrabold text-sm shadow-xl transition hover:-translate-y-0.5 ${
-                codeMatches && packedChecked && matchesChecked
+                codeMatches && packedChecked && matchesChecked && !busy
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white'
                   : 'bg-stone-200 text-stone-500 dark:bg-stone-800 cursor-not-allowed'
               }`}
             >
-              {t.confirmReceived}
+              {busy ? 'Verifying…' : t.confirmReceived}
             </button>
             <button
-              onClick={() => onReportIssue('Packaging mismatch at hub')}
-              className="py-4 rounded-2xl border border-red-300 dark:border-red-500/35 bg-red-50/80 dark:bg-red-950/35 text-red-900 dark:text-red-300 font-bold text-sm flex items-center justify-center gap-1.5"
+              disabled={busy}
+              onClick={() => onReportIssue('Packaging mismatch at hub').catch(() => {})}
+              className="py-4 rounded-2xl border border-red-300 dark:border-red-500/35 bg-red-50/80 dark:bg-red-950/35 text-red-900 dark:text-red-300 font-bold text-sm flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
               <AlertTriangle className="w-4 h-4" />
               {t.reportIssue}
@@ -162,14 +169,21 @@ export const HubScreens: React.FC<HubScreensProps> = ({
             className="flex-1 px-4 py-3.5 rounded-2xl border-2 border-stone-300 dark:border-white/15 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 text-center font-extrabold tracking-[0.35em] text-2xl focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
           <button
-            onClick={() => {
+            disabled={busy}
+            onClick={async () => {
               const ok = recipientCodeInput === listing.recipientCode;
               setRecipientVerified(ok);
-              if (ok) onCompleteCollection();
+              if (ok) {
+                try {
+                  await onCompleteCollection(recipientCodeInput);
+                } catch {
+                  setRecipientVerified(false);
+                }
+              }
             }}
-            className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-sm font-extrabold shadow-lg"
+            className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-sm font-extrabold shadow-lg disabled:opacity-60"
           >
-            Verify
+            {busy ? 'Checking…' : 'Verify'}
           </button>
         </div>
 

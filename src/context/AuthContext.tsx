@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabaseClient';
 import {
   authService,
   consumePendingSignup,
+  extractAuthErrorFromUrl,
   loadDemoProfile,
   OnboardingPayload,
 } from '../services/authService';
@@ -12,9 +13,11 @@ import { Language } from '../types';
 interface AuthContextValue {
   profile: DbProfile | null;
   loading: boolean;
+  authError: string | null;
   isAuthenticated: boolean;
   needsOnboarding: boolean;
   isSupabaseAuth: boolean;
+  clearAuthError: () => void;
   sendMagicLink: (
     email: string,
     role: DbUserRole,
@@ -33,13 +36,42 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function formatAuthError(err: unknown, fallback: string): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) {
+    const rec = err as { message?: unknown; code?: unknown; details?: unknown; hint?: unknown };
+    const parts = [rec.message, rec.details, rec.hint]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    if (parts.length > 0) {
+      return rec.code ? `[${String(rec.code)}] ${parts.join(' — ')}` : parts.join(' — ');
+    }
+  }
+  return fallback;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const client = getSupabaseClient();
   const [profile, setProfile] = useState<DbProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(() => extractAuthErrorFromUrl());
+  const inFlightRef = useRef<Promise<DbProfile> | null>(null);
 
   useEffect(() => {
     let active = true;
+
+    const resolveProfile = async (userId: string, email: string | null): Promise<DbProfile> => {
+      if (inFlightRef.current) {
+        return inFlightRef.current;
+      }
+      const pending = consumePendingSignup();
+      const promise = authService
+        .fetchOrCreateProfile(userId, email, pending.role, pending.language)
+        .finally(() => {
+          inFlightRef.current = null;
+        });
+      inFlightRef.current = promise;
+      return promise;
+    };
 
     const bootstrap = async () => {
       if (!client) {
@@ -51,22 +83,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       try {
-        const { data } = await client.auth.getSession();
+        const { data, error } = await client.auth.getSession();
+        if (error) {
+          if (active) setAuthError(error.message);
+        }
         const sessionUser = data.session?.user;
         if (sessionUser) {
-          const pending = consumePendingSignup();
-          const loaded = await authService.fetchOrCreateProfile(
-            sessionUser.id,
-            sessionUser.email ?? null,
-            pending.role,
-            pending.language
-          );
-          if (active) setProfile(loaded);
+          const loaded = await resolveProfile(sessionUser.id, sessionUser.email ?? null);
+          if (active) {
+            setProfile(loaded);
+            setAuthError(null);
+          }
         } else if (active) {
           setProfile(null);
         }
-      } catch {
-        if (active) setProfile(null);
+      } catch (err) {
+        if (active) {
+          setProfile(null);
+          setAuthError(
+            formatAuthError(err, 'Could not load your profile after sign-in.')
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -76,23 +113,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!client) return;
 
-    const { data: listener } = client.auth.onAuthStateChange(async (_event, session) => {
+    const { data: listener } = client.auth.onAuthStateChange(async (event, session) => {
       if (!active) return;
-      if (!session?.user) {
+      if (event === 'SIGNED_OUT' || !session?.user) {
         setProfile(null);
+        // Let bootstrap()'s getSession() finish before clearing loading on initial session
+        if (event !== 'INITIAL_SESSION') {
+          setLoading(false);
+        }
         return;
       }
       try {
-        const pending = consumePendingSignup();
-        const loaded = await authService.fetchOrCreateProfile(
-          session.user.id,
-          session.user.email ?? null,
-          pending.role,
-          pending.language
-        );
-        if (active) setProfile(loaded);
-      } catch {
-        // leave current state intact if transient error occurs
+        const loaded = await resolveProfile(session.user.id, session.user.email ?? null);
+        if (active) {
+          setProfile(loaded);
+          setAuthError(null);
+          setLoading(false);
+        }
+      } catch (err) {
+        if (active) {
+          console.error('Saffron profile error:', err);
+          setAuthError(
+            formatAuthError(err, 'Could not complete sign-in. Check Supabase tables.')
+          );
+          setLoading(false);
+        }
       }
     });
 
@@ -119,6 +164,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ) => {
     const nextProfile = await authService.verifyEmailOtp(email, token, role, language);
     setProfile(nextProfile);
+    setAuthError(null);
     return nextProfile;
   };
 
@@ -134,6 +180,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     await authService.signOut();
     setProfile(null);
+    setAuthError(null);
   };
 
   const needsOnboarding = Boolean(
@@ -147,9 +194,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         profile,
         loading,
+        authError,
         isAuthenticated: Boolean(profile),
         needsOnboarding,
         isSupabaseAuth: Boolean(client),
+        clearAuthError: () => setAuthError(null),
         sendMagicLink,
         completeDemoSignIn,
         verifyEmailOtp,

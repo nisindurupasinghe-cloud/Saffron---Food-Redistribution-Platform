@@ -27,13 +27,28 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   onBack,
   onSuccess,
 }) => {
-  const { profile, loading, sendMagicLink, completeDemoSignIn, isSupabaseAuth } = useAuth();
+  const {
+    profile,
+    loading,
+    authError,
+    clearAuthError,
+    sendMagicLink,
+    completeDemoSignIn,
+    isSupabaseAuth,
+  } = useAuth();
   const [selectedRole, setSelectedRole] = useState<Role>(initialRole);
   const [emailInput, setEmailInput] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
+
+  // Show errors returned from Supabase Magic Link redirect (e.g. expired link or DB error)
+  useEffect(() => {
+    if (authError) {
+      setError(authError);
+    }
+  }, [authError]);
 
   // Automatically continue when returning from a Supabase Magic Link email
   useEffect(() => {
@@ -58,6 +73,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const handleSendLink = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
+    clearAuthError();
 
     const cleanEmail = emailInput.trim().toLowerCase();
     if (!isValidEmail(cleanEmail)) {
@@ -100,7 +116,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
       <main className="flex-1 flex items-center justify-center py-8">
         <div className="w-full max-w-md rounded-3xl bg-white/85 dark:bg-stone-950/75 backdrop-blur-xl border border-stone-200/80 dark:border-white/12 shadow-2xl p-6 sm:p-8 space-y-5">
-          {!sentTo ? (
+          {loading && isSupabaseAuth ? (
+            <div className="py-10 text-center space-y-3">
+              <div className="w-10 h-10 mx-auto rounded-full border-4 border-emerald-500/30 border-t-emerald-600 animate-spin" />
+              <div className="text-sm font-bold text-stone-700 dark:text-stone-200">
+                Completing sign-in…
+              </div>
+            </div>
+          ) : !sentTo ? (
             <>
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">

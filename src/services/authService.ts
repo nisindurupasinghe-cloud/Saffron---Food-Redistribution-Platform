@@ -97,6 +97,42 @@ export function createDemoProfile(
   };
 }
 
+export function extractAuthErrorFromUrl(): string | null {
+  try {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
+    const errDesc =
+      hashParams.get('error_description') || searchParams.get('error_description');
+    const errCode = hashParams.get('error_code') || searchParams.get('error_code');
+    const errShort = hashParams.get('error') || searchParams.get('error');
+    if (!errDesc && !errCode && !errShort) return null;
+    if (errCode === 'otp_expired') {
+      return 'That sign-in link expired or was already opened. Please request a fresh link.';
+    }
+    return errDesc
+      ? errDesc.replace(/\+/g, ' ')
+      : `Sign-in failed (${errCode || errShort}).`;
+  } catch {
+    return null;
+  }
+}
+
+export function urlHasAuthCallback(): boolean {
+  try {
+    const hash = window.location.hash;
+    const search = window.location.search;
+    return (
+      hash.includes('access_token=') ||
+      hash.includes('refresh_token=') ||
+      hash.includes('error=') ||
+      search.includes('code=') ||
+      search.includes('error=')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const authService = {
   async sendEmailMagicLink(
     email: string,
@@ -193,6 +229,15 @@ export const authService = {
       .single();
 
     if (insertError) {
+      // Handle concurrent insert race condition cleanly
+      if (insertError.code === '23505') {
+        const { data: raced } = await client
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .maybeSingle();
+        if (raced) return raced as DbProfile;
+      }
       // Retry without email column if 0007_email_otp_support.sql hasn't been applied yet
       if (email && insertError.message.toLowerCase().includes('email')) {
         const { data: retryData, error: retryError } = await client
@@ -204,7 +249,17 @@ export const authService = {
           })
           .select('*')
           .single();
-        if (retryError) throw retryError;
+        if (retryError) {
+          if (retryError.code === '23505') {
+            const { data: raced } = await client
+              .from('profiles')
+              .select('*')
+              .eq('id', userId)
+              .maybeSingle();
+            if (raced) return raced as DbProfile;
+          }
+          throw retryError;
+        }
         return retryData as DbProfile;
       }
       throw insertError;

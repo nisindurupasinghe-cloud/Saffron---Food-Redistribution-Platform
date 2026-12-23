@@ -1,9 +1,11 @@
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Role, ScreenId } from './types';
 import { APP_ENV } from './config/env';
 import { ROLE_HOME_ROUTE, ROUTES, SCREEN_TO_ROUTE, routeToScreenAndRole } from './config/routes';
 import { useRescueStore } from './hooks/useRescueStore';
 import { useAuth } from './context/AuthContext';
+import { urlHasAuthCallback } from './services/authService';
 import { AppShell } from './components/AppShell';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { SplashScreen } from './components/SplashScreen';
@@ -21,7 +23,9 @@ import { DbProfile } from './types/database';
 export function App() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { profile, isAuthenticated, signOut } = useAuth();
+  const { profile, loading, authError, isAuthenticated, isSupabaseAuth, signOut } = useAuth();
+  const [hadAuthCallback] = useState(() => urlHasAuthCallback());
+  const handledCallbackRef = useRef(false);
   const currentMeta = routeToScreenAndRole(location.pathname);
   const isWorkspaceRoute = currentMeta !== null;
   const isStandaloneDarkRoute =
@@ -57,20 +61,39 @@ export function App() {
     navigate(ROLE_HOME_ROUTE[nextRole]);
   };
 
-  const handleAuthSuccess = (profile: DbProfile) => {
+  const handleAuthSuccess = (signedInProfile: DbProfile, replace = false) => {
     const incomplete =
-      !profile.consent_accepted_at ||
-      (profile.role === 'volunteer' && !profile.safety_lesson_completed_at);
+      !signedInProfile.consent_accepted_at ||
+      (signedInProfile.role === 'volunteer' && !signedInProfile.safety_lesson_completed_at);
     if (incomplete) {
-      navigate(ROUTES.onboarding);
+      navigate(ROUTES.onboarding, { replace });
       return;
     }
-    if (profile.role === 'admin') {
-      navigate(ROUTES.admin);
+    if (signedInProfile.role === 'admin') {
+      navigate(ROUTES.admin, { replace });
       return;
     }
-    navigate(ROLE_HOME_ROUTE[profile.role]);
+    navigate(ROLE_HOME_ROUTE[signedInProfile.role], { replace });
   };
+
+  // If Supabase redirects a Magic Link back to Site URL (/ or /home), handle it smoothly
+  useEffect(() => {
+    if (!isSupabaseAuth || loading || handledCallbackRef.current) return;
+    const onEntryRoute =
+      location.pathname === ROUTES.splash || location.pathname === ROUTES.home;
+    if (!onEntryRoute) return;
+
+    if (authError) {
+      handledCallbackRef.current = true;
+      navigate(ROUTES.auth, { replace: true });
+      return;
+    }
+
+    if (hadAuthCallback && profile) {
+      handledCallbackRef.current = true;
+      handleAuthSuccess(profile, true);
+    }
+  }, [isSupabaseAuth, loading, authError, hadAuthCallback, profile, location.pathname]);
 
   const handleOnboardingComplete = (profile: DbProfile) => {
     if (profile.role === 'admin') {

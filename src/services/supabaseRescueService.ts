@@ -58,11 +58,64 @@ export const supabaseRescueApi = {
           onChange();
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'matches' },
+        () => {
+          onChange();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'reservations' },
+        () => {
+          onChange();
+        }
+      )
       .subscribe();
 
     return () => {
       client.removeChannel(channel);
     };
+  },
+
+  async getMyActiveMatch(
+    listingId: string,
+    volunteerId: string
+  ): Promise<{ id: string; status: string; proof_photo_path: string | null } | null> {
+    const client = requireClient();
+    const { data, error } = await client
+      .from('matches')
+      .select('id, status, proof_photo_path')
+      .eq('listing_id', listingId)
+      .eq('volunteer_id', volunteerId)
+      .in('status', ['accepted', 'picked_up', 'handed_over'])
+      .maybeSingle();
+    if (error) throw error;
+    return data as { id: string; status: string; proof_photo_path: string | null } | null;
+  },
+
+  async getMyActiveReservation(
+    listingId: string,
+    recipientId: string
+  ): Promise<{ id: string; status: string; portions: number; thank_you_sent: boolean } | null> {
+    const client = requireClient();
+    const { data, error } = await client
+      .from('reservations')
+      .select('id, status, portions, thank_you_sent')
+      .eq('listing_id', listingId)
+      .eq('recipient_id', recipientId)
+      .in('status', ['reserved', 'collected'])
+      .order('reserved_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    return data as {
+      id: string;
+      status: string;
+      portions: number;
+      thank_you_sent: boolean;
+    } | null;
   },
 
   async markPickedUp(matchId: string, proofPhotoPath?: string) {
@@ -89,6 +142,16 @@ export const supabaseRescueApi = {
     if (!client) return path;
     const { data } = client.storage.from('listing-photos').getPublicUrl(path);
     return data.publicUrl;
+  },
+
+  async getSignedProofPhotoUrl(path: string): Promise<string | null> {
+    const client = getSupabaseClient();
+    if (!client) return null;
+    const { data, error } = await client.storage
+      .from('pickup-proofs')
+      .createSignedUrl(path, 3600);
+    if (error) return null;
+    return data.signedUrl;
   },
 
   async getImpactSummary() {

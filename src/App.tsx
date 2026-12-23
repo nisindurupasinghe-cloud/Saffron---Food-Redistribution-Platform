@@ -255,6 +255,7 @@ export function App() {
           <RoleHomePage
             language={accessibility.language}
             isAuthenticated={isAuthenticated}
+            authLoading={loading}
             onChangeLanguage={changeLanguage}
             onSelectRoleAndEnter={handleRoleFromHome}
             onAuthAction={() => {

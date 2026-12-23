@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { getSupabaseClient } from '../lib/supabaseClient';
+import { formatSupabaseError, getSupabaseClient } from '../lib/supabaseClient';
 import {
   authService,
   consumePendingSignup,
@@ -35,19 +35,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-function formatAuthError(err: unknown, fallback: string): string {
-  if (err instanceof Error) return err.message;
-  if (err && typeof err === 'object' && 'message' in err) {
-    const rec = err as { message?: unknown; code?: unknown; details?: unknown; hint?: unknown };
-    const parts = [rec.message, rec.details, rec.hint]
-      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-    if (parts.length > 0) {
-      return rec.code ? `[${String(rec.code)}] ${parts.join(' — ')}` : parts.join(' — ');
-    }
-  }
-  return fallback;
-}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const client = getSupabaseClient();
@@ -101,7 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (active) {
           setProfile(null);
           setAuthError(
-            formatAuthError(err, 'Could not load your profile after sign-in.')
+            formatSupabaseError(err, 'Could not load your profile after sign-in.')
           );
         }
       } finally {
@@ -134,7 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (active) {
           console.error('Saffron profile error:', err);
           setAuthError(
-            formatAuthError(err, 'Could not complete sign-in. Check Supabase tables.')
+            formatSupabaseError(err, 'Could not complete sign-in. Check Supabase tables.')
           );
           setLoading(false);
         }

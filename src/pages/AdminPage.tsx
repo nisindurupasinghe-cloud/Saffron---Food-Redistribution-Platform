@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { SaffronBrand } from '../components/SaffronBrand';
 import { RescueStage } from '../types';
-import { getSupabaseClient } from '../lib/supabaseClient';
+import { formatSupabaseError, getSupabaseClient } from '../lib/supabaseClient';
 import { APP_ENV } from '../config/env';
 
 interface AdminPageProps {
@@ -77,7 +77,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ stage, flaggedReason, onBa
       .from('safety_reports')
       .select('id, listing_id, reason, status, created_at')
       .order('created_at', { ascending: false })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          setNotice(`Error loading reports: ${formatSupabaseError(error, 'Permission denied.')}`);
+          return;
+        }
         if (data) setReports(data as ReportItem[]);
       });
 
@@ -85,7 +89,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ stage, flaggedReason, onBa
       .from('hubs')
       .select('id, name, area, address, verified')
       .order('name', { ascending: true })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          setNotice(`Error loading hubs: ${formatSupabaseError(error, 'Permission denied.')}`);
+          return;
+        }
         if (data) setHubs(data as HubItem[]);
       });
   }, [isLive]);
@@ -99,7 +107,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ stage, flaggedReason, onBa
         p_restore_listing: restore,
       });
       if (error) {
-        setNotice(`Error: ${error.message}`);
+        setNotice(`Error: ${formatSupabaseError(error, 'Could not update safety report.')}`);
         return;
       }
     }
@@ -117,7 +125,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ stage, flaggedReason, onBa
         p_verified: nextVerified,
       });
       if (error) {
-        setNotice(`Error: ${error.message}`);
+        setNotice(`Error: ${formatSupabaseError(error, 'Could not update hub status.')}`);
         return;
       }
     }
@@ -130,7 +138,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ stage, flaggedReason, onBa
     if (isLive && client) {
       const { error } = await client.rpc('cleanup_inactive_data', { p_days: 30 });
       if (error) {
-        setNotice(`Error: ${error.message}`);
+        setNotice(
+          error.code === '42501'
+            ? 'Cleanup RPC is restricted to scheduled cron / Supabase SQL Editor for safety.'
+            : `Error: ${formatSupabaseError(error, 'Could not run cleanup.')}`
+        );
         return;
       }
     }

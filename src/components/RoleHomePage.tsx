@@ -8,6 +8,7 @@ import { Camera, Clock, Utensils, KeyRound, ArrowRight, LogIn, LayoutDashboard }
 interface RoleHomePageProps {
   language: Language;
   isAuthenticated?: boolean;
+  authLoading?: boolean;
   onChangeLanguage: (lang: Language) => void;
   onSelectRoleAndEnter: (role: Role) => void;
   onAuthAction?: () => void;
@@ -16,6 +17,7 @@ interface RoleHomePageProps {
 export const RoleHomePage: React.FC<RoleHomePageProps> = ({
   language,
   isAuthenticated = false,
+  authLoading = false,
   onChangeLanguage,
   onSelectRoleAndEnter,
   onAuthAction,
@@ -114,7 +116,7 @@ export const RoleHomePage: React.FC<RoleHomePageProps> = ({
             })}
           </div>
 
-          {onAuthAction && (
+          {onAuthAction && !authLoading && (
             <button
               onClick={onAuthAction}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-black/45 hover:bg-black/65 backdrop-blur-xl border border-white/20 hover:border-amber-400/70 text-xs font-bold text-white shadow-lg transition shrink-0"
@@ -122,7 +124,7 @@ export const RoleHomePage: React.FC<RoleHomePageProps> = ({
               {isAuthenticated ? (
                 <>
                   <LayoutDashboard className="w-3.5 h-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">My Dashboard</span>
+                  <span>My Dashboard</span>
                 </>
               ) : (
                 <>

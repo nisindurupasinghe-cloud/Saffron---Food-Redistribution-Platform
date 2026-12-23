@@ -21,6 +21,13 @@ Run each file in **Supabase Dashboard → SQL Editor** (or via `supabase db push
 4. `supabase/migrations/0004_phase4_realtime_and_helpers.sql` — Enables Supabase Realtime publication on `listings`, `matches`, and `reservations`, plus `volunteer_mark_picked_up` and `send_anonymous_thank_you` RPCs.
 5. `supabase/migrations/0005_phase5_impact_and_cron.sql` — Adds `get_impact_summary()` SQL aggregate RPC, `expire_missed_rescue_windows()` job, and optional 5-minute `pg_cron` schedule.
 6. `supabase/migrations/0006_phase7_pdpa_and_admin.sql` — Adds `delete_my_account_data()`, `cleanup_inactive_data(30)` (daily `pg_cron`), `admin_review_safety_report()`, and `admin_set_hub_verified()`.
+7. `supabase/migrations/0007_email_otp_support.sql` — Adds unique `email` column to `public.profiles` for Email Magic Link / OTP sign-in.
+8. `supabase/migrations/0008_table_grants.sql` — Adds explicit `GRANT` privileges on `public` tables, `public_listings_view`, and RPCs (RLS policies remain enforced).
+
+### Auth Configuration (Email Magic Link)
+In **Supabase Dashboard → Authentication → URL Configuration**:
+- **Site URL**: `http://localhost:5173` (or your deployed domain later)
+- **Redirect URLs**: add `http://localhost:5173/auth` and `http://localhost:5173/**`
 
 ### Optional AI Photo Pre-Fill Edge Function
 ```powershell

@@ -1,16 +1,19 @@
 # Saffron — Production Pilot Launch Checklist
 
 ## 1. Backend Setup (Supabase)
-- [ ] Create Supabase project and enable `pgcrypto` + `postgis`.
-- [ ] Run migrations in order:
+- [x] Create Supabase project and enable `pgcrypto` + `postgis`.
+- [x] Run migrations in order:
   1. `0001_init_saffron.sql`
   2. `0002_rls_and_storage.sql`
   3. `0003_atomic_rpcs.sql`
   4. `0004_phase4_realtime_and_helpers.sql`
   5. `0005_phase5_impact_and_cron.sql`
   6. `0006_phase7_pdpa_and_admin.sql`
-- [ ] Enable Phone OTP provider in **Authentication → Providers**.
+  7. `0007_email_otp_support.sql`
+  8. `0008_table_grants.sql`
+- [x] Configure Email Magic Link auth in **Authentication → URL Configuration** (`Site URL` + `Redirect URLs` including `/auth` and `/**`).
 - [ ] Seed at least one verified hub (e.g., **Sevana Hall**) and promote your operator account to `role = 'admin'`.
+- [ ] Switch `VITE_APP_MODE=production` in `.env.local` and verify the full Donor → Volunteer → Hub → Recipient live flow.
 - [ ] Deploy optional Edge Functions (`analyze-food-photo`, `sms-webhook`) with server secrets.
 
 ## 2. Frontend Deployment (Vercel or Cloudflare Pages)

@@ -3,7 +3,7 @@ import { AccessibilitySettings, DietaryTag, Language, RescueStage, SurplusListin
 import { rescueService } from '../services/rescueService';
 import { supabaseRescueApi } from '../services/supabaseRescueService';
 import { APP_ENV } from '../config/env';
-import { getSupabaseClient } from '../lib/supabaseClient';
+import { formatSupabaseError, getSupabaseClient } from '../lib/supabaseClient';
 import { DbPublicListing } from '../types/database';
 import { useAuth } from '../context/AuthContext';
 import { notificationService } from '../services/notificationService';
@@ -12,6 +12,31 @@ import { useOfflineSync } from './useOfflineSync';
 
 const DARK_MODE_STORAGE_KEY = 'saffron_dark_mode';
 const LANGUAGE_STORAGE_KEY = 'saffron_language';
+const PIN_CACHE_PREFIX = 'saffron_pin_';
+
+function saveSessionPin(kind: 'pickup' | 'claim', listingId: string, pin: string): void {
+  try {
+    window.sessionStorage.setItem(`${PIN_CACHE_PREFIX}${kind}_${listingId}`, pin);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadSessionPin(kind: 'pickup' | 'claim', listingId: string): string | null {
+  try {
+    return window.sessionStorage.getItem(`${PIN_CACHE_PREFIX}${kind}_${listingId}`);
+  } catch {
+    return null;
+  }
+}
+
+function clearSessionPin(kind: 'pickup' | 'claim', listingId: string): void {
+  try {
+    window.sessionStorage.removeItem(`${PIN_CACHE_PREFIX}${kind}_${listingId}`);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function getInitialDarkMode(): boolean {
   try {
@@ -146,13 +171,70 @@ export function useRescueStore(applyDarkTheme: boolean) {
     if (!isLiveSupabase) return;
     try {
       const openRows = await supabaseRescueApi.listOpenPublicListings();
-      if (openRows.length > 0) {
-        setListing((prev) => mapDbListingToUi(openRows[0], prev));
+      if (openRows.length === 0) return;
+
+      const row = openRows[0];
+      let nextMatchId: string | undefined;
+      let nextProofUrl: string | undefined;
+      let nextResId: string | undefined;
+      let nextReserved = false;
+      let nextThankYou = false;
+
+      if (profile) {
+        if (profile.role === 'volunteer' || profile.role === 'admin') {
+          try {
+            const activeMatch = await supabaseRescueApi.getMyActiveMatch(row.id, profile.id);
+            if (activeMatch) {
+              nextMatchId = activeMatch.id;
+              if (activeMatch.proof_photo_path) {
+                const signed = await supabaseRescueApi.getSignedProofPhotoUrl(
+                  activeMatch.proof_photo_path
+                );
+                if (signed) nextProofUrl = signed;
+              }
+            }
+          } catch {
+            // Keep UI responsive if match lookup fails transiently
+          }
+        }
+        try {
+          const activeRes = await supabaseRescueApi.getMyActiveReservation(row.id, profile.id);
+          if (activeRes) {
+            nextResId = activeRes.id;
+            nextReserved = true;
+            nextThankYou = activeRes.thank_you_sent;
+          }
+        } catch {
+          // Keep UI responsive if reservation lookup fails transiently
+        }
       }
+
+      const cachedPickupPin = loadSessionPin('pickup', row.id);
+      const cachedClaimPin = loadSessionPin('claim', row.id);
+      if (row.stage === 'at_hub' || row.stage === 'completed') {
+        clearSessionPin('pickup', row.id);
+      }
+
+      setListing((prev) => {
+        const mapped = mapDbListingToUi(row, prev);
+        return {
+          ...mapped,
+          matchId: nextMatchId ?? (prev.id === row.id ? prev.matchId : undefined),
+          proofPhotoUrl: nextProofUrl ?? (prev.id === row.id ? prev.proofPhotoUrl : undefined),
+          reservationId: nextResId ?? (prev.id === row.id ? prev.reservationId : undefined),
+          reservedByRecipient:
+            nextReserved || (prev.id === row.id ? prev.reservedByRecipient : false),
+          thankYouSent: nextThankYou || (prev.id === row.id ? prev.thankYouSent : false),
+          pickupCode:
+            cachedPickupPin ?? (prev.id === row.id ? prev.pickupCode : mapped.pickupCode),
+          recipientCode:
+            cachedClaimPin ?? (prev.id === row.id ? prev.recipientCode : mapped.recipientCode),
+        };
+      });
     } catch {
       // Keep current listing visible if transient network error occurs
     }
-  }, [isLiveSupabase]);
+  }, [isLiveSupabase, profile]);
 
   useEffect(() => {
     if (!isLiveSupabase) return;
@@ -213,7 +295,7 @@ export function useRescueStore(applyDarkTheme: boolean) {
     matchResults.find((m) => m.candidate.id === 'vol-kasun') || matchResults[0];
 
   const handleError = (err: unknown, fallback: string) => {
-    const msg = err instanceof Error ? err.message : fallback;
+    const msg = formatSupabaseError(err, fallback);
     showToast(`Error: ${msg}`);
     throw err;
   };
@@ -248,6 +330,7 @@ export function useRescueStore(applyDarkTheme: boolean) {
             lng: 79.8886,
             photoPath,
           });
+          saveSessionPin('pickup', res.listing_id, res.pickup_pin);
           setListing((prev) => ({
             ...prev,
             ...patch,
@@ -371,6 +454,7 @@ export function useRescueStore(applyDarkTheme: boolean) {
             packed,
             matches,
           });
+          clearSessionPin('pickup', listing.id);
         }
         setListing((prev) => rescueService.confirmHubHandover(prev));
         showToast('Handover verified! Donor & Volunteer updated instantly.');
@@ -387,6 +471,7 @@ export function useRescueStore(applyDarkTheme: boolean) {
       try {
         if (isLiveSupabase && listing.reservationId) {
           await supabaseRescueApi.verifyGuestClaimPin(listing.reservationId, pin);
+          clearSessionPin('claim', listing.id);
         }
         setListing((prev) => rescueService.completeCollection(prev));
         showToast('Collection verified! Meal rescued safely.');
@@ -411,6 +496,7 @@ export function useRescueStore(applyDarkTheme: boolean) {
             listingId: listing.id,
             portions,
           });
+          saveSessionPin('claim', listing.id, res.claim_pin);
           setListing((prev) => ({
             ...prev,
             reservedByRecipient: true,

@@ -39,7 +39,7 @@ export const supabaseRescueApi = {
       .from('public_listings_view')
       .select('*')
       .in('stage', ['posted', 'matched', 'picked_up', 'at_hub'])
-      .order('handover_deadline', { ascending: true });
+      .order('created_at', { ascending: false });
 
     if (error) throw error;
     return (data ?? []) as DbPublicListing[];

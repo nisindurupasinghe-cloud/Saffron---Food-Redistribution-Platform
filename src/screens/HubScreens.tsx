@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AccessibilitySettings, ScreenId, SurplusListing } from '../types';
+import { APP_ENV } from '../config/env';
+import { formatSupabaseError } from '../lib/supabaseClient';
 import { TRANSLATIONS } from '../data/i18n';
 import { KeyRound, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 
@@ -28,13 +30,19 @@ export const HubScreens: React.FC<HubScreensProps> = ({
   onNavigate,
 }) => {
   const t = TRANSLATIONS[accessibility.language];
-  const [digits, setDigits] = useState(listing.pickupCode.split(''));
+  const isLive = APP_ENV.isProduction && !listing.id.startsWith('RES-');
+  const [digits, setDigits] = useState<string[]>(['', '', '', '']);
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [packedChecked, setPackedChecked] = useState(true);
   const [matchesChecked, setMatchesChecked] = useState(true);
-  const [recipientCodeInput, setRecipientCodeInput] = useState('4721');
+  const [handoverError, setHandoverError] = useState<string | null>(null);
+  const [recipientCodeInput, setRecipientCodeInput] = useState('');
   const [recipientVerified, setRecipientVerified] = useState(false);
+  const [recipientError, setRecipientError] = useState<string | null>(null);
 
-  const codeMatches = digits.join('') === listing.pickupCode;
+  const enteredPin = digits.join('');
+  const hasAllFourDigits = enteredPin.length === 4;
+  const codeReady = isLive ? hasAllFourDigits : enteredPin === listing.pickupCode;
 
   if (screen === 'hub_incoming') {
     return (
@@ -51,27 +59,50 @@ export const HubScreens: React.FC<HubScreensProps> = ({
             {digits.map((d, i) => (
               <input
                 key={i}
+                ref={(el) => {
+                  inputRefs.current[i] = el;
+                }}
                 maxLength={1}
                 inputMode="numeric"
+                placeholder="•"
+                aria-label={`Handover PIN digit ${i + 1}`}
                 value={d}
                 onChange={(e) => {
                   const val = e.target.value.replace(/\D/g, '').slice(0, 1);
                   const next = [...digits];
                   next[i] = val;
                   setDigits(next);
+                  setHandoverError(null);
+                  if (val && i < 3) {
+                    inputRefs.current[i + 1]?.focus();
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Backspace' && !digits[i] && i > 0) {
+                    inputRefs.current[i - 1]?.focus();
+                  }
                 }}
                 className="w-16 h-20 text-center text-3xl font-extrabold rounded-2xl border-2 border-emerald-600 dark:border-emerald-400 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             ))}
           </div>
 
-          {codeMatches ? (
-            <p className="text-sm text-emerald-700 dark:text-emerald-400 font-bold">
-              ✓ PIN verified
-            </p>
+          {handoverError ? (
+            <p className="text-sm text-red-600 dark:text-red-400 font-bold">{handoverError}</p>
+          ) : hasAllFourDigits ? (
+            codeReady ? (
+              <p className="text-sm text-emerald-700 dark:text-emerald-400 font-bold">
+                {isLive ? 'Ready to verify with server' : '✓ PIN matches'}
+              </p>
+            ) : (
+              <p className="text-sm text-red-600 dark:text-red-400 font-bold">
+                Incorrect handover PIN. Ask the volunteer to check again.
+              </p>
+            )
           ) : (
-            <p className="text-sm text-red-600 dark:text-red-400 font-bold">
-              PIN does not match {listing.pickupCode}
+            <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+              Ask the volunteer for the 4-digit handover PIN.
+              {!isLive ? ` (Demo PIN: ${listing.pickupCode})` : ''}
             </p>
           )}
         </div>
@@ -82,7 +113,7 @@ export const HubScreens: React.FC<HubScreensProps> = ({
               Incoming
             </div>
             <div className="text-xl sm:text-2xl font-extrabold text-stone-900 dark:text-stone-50">
-              Kasun F. · ~8:27 PM
+              {listing.hubName} Handover
             </div>
             <div className="text-sm text-stone-700 dark:text-stone-300">
               {listing.portions} portions · {listing.title} · Eat-by {listing.eatByLabel}
@@ -116,17 +147,20 @@ export const HubScreens: React.FC<HubScreensProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <button
-              disabled={!codeMatches || !packedChecked || !matchesChecked || busy}
+              disabled={!codeReady || !packedChecked || !matchesChecked || busy}
               onClick={async () => {
+                setHandoverError(null);
                 try {
-                  await onConfirmHubHandover(digits.join(''), packedChecked, matchesChecked);
+                  await onConfirmHubHandover(enteredPin, packedChecked, matchesChecked);
                   onNavigate('hub_complete');
-                } catch {
-                  // error toast shown by store
+                } catch (err) {
+                  setHandoverError(
+                    formatSupabaseError(err, 'Invalid handover PIN. Try again.')
+                  );
                 }
               }}
               className={`py-4 rounded-2xl font-extrabold text-sm shadow-xl transition hover:-translate-y-0.5 ${
-                codeMatches && packedChecked && matchesChecked && !busy
+                codeReady && packedChecked && matchesChecked && !busy
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white'
                   : 'bg-stone-200 text-stone-500 dark:bg-stone-800 cursor-not-allowed'
               }`}
@@ -164,21 +198,33 @@ export const HubScreens: React.FC<HubScreensProps> = ({
         <div className="flex gap-3">
           <input
             value={recipientCodeInput}
-            onChange={(e) => setRecipientCodeInput(e.target.value)}
+            onChange={(e) => {
+              setRecipientCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+              setRecipientError(null);
+              setRecipientVerified(false);
+            }}
+            inputMode="numeric"
+            placeholder="0000"
             maxLength={4}
             className="flex-1 px-4 py-3.5 rounded-2xl border-2 border-stone-300 dark:border-white/15 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 text-center font-extrabold tracking-[0.35em] text-2xl focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
           <button
-            disabled={busy}
+            disabled={busy || recipientCodeInput.length !== 4}
             onClick={async () => {
-              const ok = recipientCodeInput === listing.recipientCode;
-              setRecipientVerified(ok);
-              if (ok) {
-                try {
-                  await onCompleteCollection(recipientCodeInput);
-                } catch {
-                  setRecipientVerified(false);
-                }
+              setRecipientError(null);
+              if (!isLive && recipientCodeInput !== listing.recipientCode) {
+                setRecipientVerified(false);
+                setRecipientError('Invalid guest PIN. Please check with the guest.');
+                return;
+              }
+              try {
+                await onCompleteCollection(recipientCodeInput);
+                setRecipientVerified(true);
+              } catch (err) {
+                setRecipientVerified(false);
+                setRecipientError(
+                  formatSupabaseError(err, 'Invalid guest PIN. Please try again.')
+                );
               }
             }}
             className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-sm font-extrabold shadow-lg disabled:opacity-60"
@@ -187,10 +233,22 @@ export const HubScreens: React.FC<HubScreensProps> = ({
           </button>
         </div>
 
+        {!isLive && !recipientVerified && (
+          <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+            Demo guest PIN: {listing.recipientCode}
+          </p>
+        )}
+
+        {recipientError && (
+          <div className="rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3.5 text-sm font-bold text-red-700 dark:text-red-300">
+            {recipientError}
+          </div>
+        )}
+
         {recipientVerified && (
           <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 p-4 text-sm font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            PIN {listing.recipientCode} valid · 6 portions ready
+            PIN {recipientCodeInput} verified · Ready for pickup
           </div>
         )}
       </div>

@@ -305,31 +305,42 @@ export function useRescueStore(applyDarkTheme: boolean) {
       setBusy(true);
       try {
         if (isLiveSupabase && profile) {
-          let photoPath: string | undefined;
-          if (photoFile) {
-            photoPath = await supabaseRescueApi.uploadListingPhoto(profile.id, photoFile);
-          }
           const hubs = await supabaseRescueApi.listVerifiedHubs();
           if (hubs.length === 0) {
             throw new Error('No verified hubs available yet. Seed a hub in Supabase first.');
           }
           const targetHub = hubs[0];
-          const res = await supabaseRescueApi.createSafeListing({
-            hubId: targetHub.id,
-            title: patch.title ?? listing.title,
-            titleSi: patch.titleSi ?? '',
-            titleTa: patch.titleTa ?? '',
-            category: patch.category ?? 'cooked',
-            portions: patch.portions ?? listing.portions,
-            weightKg: patch.weightKg ?? listing.weightKg,
-            dietary: patch.dietary ?? listing.dietary,
-            preparedAtIso: new Date().toISOString(),
-            donorChecklistOk: patch.donorChecklistOk ?? true,
-            exactPickupAddress: `${profile.name || "Donor Kitchen"}, ${profile.area}`,
-            lat: 6.7951,
-            lng: 79.8886,
-            photoPath,
-          });
+
+          let photoPath: string | undefined;
+          if (photoFile) {
+            photoPath = await supabaseRescueApi.uploadListingPhoto(profile.id, photoFile);
+          }
+
+          let res;
+          try {
+            res = await supabaseRescueApi.createSafeListing({
+              hubId: targetHub.id,
+              title: patch.title ?? listing.title,
+              titleSi: patch.titleSi ?? '',
+              titleTa: patch.titleTa ?? '',
+              category: patch.category ?? 'cooked',
+              portions: patch.portions ?? listing.portions,
+              weightKg: patch.weightKg ?? listing.weightKg,
+              dietary: patch.dietary ?? listing.dietary,
+              preparedAtIso: new Date().toISOString(),
+              donorChecklistOk: patch.donorChecklistOk ?? true,
+              exactPickupAddress: `${profile.name || "Donor Kitchen"}, ${profile.area}`,
+              lat: 6.7951,
+              lng: 79.8886,
+              photoPath,
+            });
+          } catch (rpcErr) {
+            if (photoPath) {
+              const client = getSupabaseClient();
+              client?.storage.from('listing-photos').remove([photoPath]).catch(() => {});
+            }
+            throw rpcErr;
+          }
           saveSessionPin('pickup', res.listing_id, res.pickup_pin);
           setListing((prev) => ({
             ...prev,
